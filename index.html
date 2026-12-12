@@ -104,6 +104,7 @@ dialog input,dialog select{height:46px;border-radius:12px;border:2px solid var(-
 .btn{height:44px;border-radius:12px;padding:0 16px;background:var(--blue2);color:var(--ink)}
 .btn.main{background:var(--blue);color:#fff}
 .btn.warn{background:transparent;color:var(--coral);border:2px solid var(--coral)}
+.fam{border-top:2px solid var(--line);padding-top:12px;display:grid;gap:8px}.fam h3{margin:0;font-size:20px}.fam p{margin:0;font-size:14px;color:var(--soft)}.fam .code{font-size:26px;color:var(--ink);letter-spacing:.04em;user-select:all}.note{min-height:1em}
 .sep{border-top:2px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;gap:8px}
 
 .star{position:fixed;width:18px;height:18px;z-index:70;pointer-events:none;animation:fly .9s ease-out forwards}
@@ -158,6 +159,20 @@ dialog input,dialog select{height:46px;border-radius:12px;border:2px solid var(-
       <label>D-day 날짜<input id="s-dd" type="date"></label>
     </div>
     <label>한 주 시작 요일<select id="s-ws"><option value="1">월요일</option><option value="6">토요일</option><option value="0">일요일</option></select></label>
+    <div class="fam" id="fam">
+      <h3 class="f">가족 동기화</h3>
+      <div id="fam-off">
+        <p>엄마 폰과 아이 폰이 같은 플래너를 보게 해요. 한 기기에서 코드를 만들고, 다른 기기에서 그 코드를 입력하세요.</p>
+        <button type="button" class="btn main" id="fam-new">새 가족 코드 만들기</button>
+        <div class="addrow"><input id="fam-in" placeholder="받은 코드 입력 (예: ABCD-EFGH-JKMN-PQRS)" autocomplete="off" autocapitalize="characters"><button type="button" class="btn" id="fam-join">연결</button></div>
+      </div>
+      <div id="fam-on" hidden>
+        <p>이 기기는 아래 코드로 연결돼 있어요. 다른 기기의 연필 버튼 → 가족 동기화에서 이 코드를 입력하세요.</p>
+        <p class="code f" id="fam-code"></p>
+        <div class="btns" style="justify-content:flex-start"><button type="button" class="btn" id="fam-copy">코드 복사</button><button type="button" class="btn warn" id="fam-off-b">연결 끊기</button></div>
+      </div>
+      <p class="note" id="fam-msg"></p>
+    </div>
     <div class="sep">
       <button type="button" class="btn" id="copy">지난주 할 일 그대로 가져오기</button>
       <button type="button" class="btn warn" id="clear">이번 주 비우기</button>
@@ -166,6 +181,7 @@ dialog input,dialog select{height:46px;border-radius:12px;border:2px solid var(-
   </form>
 </dialog>
 
+<script src="config.js"></script>
 <script>
 {
 const KEY='kidplanner.v1';
@@ -196,7 +212,7 @@ try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.days)S=sample();
 let view=weekStart(new Date(),S.ws);
 let sel=k(new Date());
-let db=null,ref=null,saving=false,dirty=false,timer=null,last=null;
+let ref=null,saving=false,dirty=false,timer=null,last=null;
 
 function persist(){
   S.sample=false;S.at=Date.now();
@@ -325,6 +341,57 @@ $('copy').onclick=()=>{const before=snap();change(()=>{for(let i=0;i<7;i++){cons
 $('clear').onclick=()=>{const before=snap();change(()=>{for(let i=0;i<7;i++)delete S.days[k(addD(view,i))]});$('dlg').close();toast('이번 주를 비웠어요',before)};
 
 render();showToday();
+
+/* family sync (Firebase Firestore) */
+const FKEY='kidplanner.family',FV='13.4.0';
+const AB='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const fmt=c=>c.match(/.{1,4}/g).join('-');
+let unsub=null;
+function famUI(){
+  const c=localStorage.getItem(FKEY);
+  $('fam-off').hidden=!!c;$('fam-on').hidden=!c;
+  if(c)$('fam-code').textContent=fmt(c);
+  if(!window.FIREBASE_CONFIG){$('fam-new').disabled=true;$('fam-join').disabled=true;$('fam-msg').textContent='동기화 서버 설정이 아직 안 됐어요.'}
+}
+async function connect(code,join){
+  const cfg=window.FIREBASE_CONFIG;if(!cfg)return;
+  $('sync').textContent='다른 기기와 맞추는 중…';
+  try{
+    const A=await import(`https://www.gstatic.com/firebasejs/${FV}/firebase-app.js`);
+    const F=await import(`https://www.gstatic.com/firebasejs/${FV}/firebase-firestore.js`);
+    const app=A.getApps().length?A.getApp():A.initializeApp(cfg);
+    const d=F.doc(F.getFirestore(app),'families',code);
+    let first=true;
+    if(unsub)unsub();
+    unsub=F.onSnapshot(d,s=>{
+      if(s.exists()){
+        if(dirty||saving)return;
+        const r=s.data();
+        if(join&&first||!S.at||!r.at||r.at>=S.at){if(r.at!==S.at){S=r;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}view=weekStart(view,S.ws);render()}}
+        else{dirty=true;push()}
+        $('sync').textContent='가족 기기와 맞춰졌어요';
+      }else if(!s.metadata.fromCache){
+        if(join&&first){$('fam-msg').textContent='그 코드로 된 플래너가 없어요. 코드를 다시 확인해 주세요.';famOff();return}
+        dirty=true;push();
+      }
+      first=false;
+    },e=>{$('sync').textContent='동기화 연결이 안 돼요. 이 기기에는 저장돼 있어요';$('fam-msg').textContent='연결 오류: '+(e.code||e.message)});
+    ref={set:v=>F.setDoc(d,v)};
+  }catch(e){$('sync').textContent='동기화 연결이 안 돼요. 이 기기에는 저장돼 있어요'}
+}
+function famOff(){if(unsub)unsub();unsub=null;ref=null;try{localStorage.removeItem(FKEY)}catch(e){}$('sync').textContent='이 기기에 저장돼요';famUI()}
+$('fam-new').onclick=()=>{
+  const r=crypto.getRandomValues(new Uint8Array(16));let c='';for(const x of r)c+=AB[x%AB.length];
+  localStorage.setItem(FKEY,c);S.at=Date.now();famUI();$('fam-msg').textContent='코드를 만들었어요. 다른 기기에서 입력하세요.';connect(c,false)};
+$('fam-join').onclick=()=>{
+  const c=$('fam-in').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(c.length!==16){$('fam-msg').textContent='코드는 16글자예요. 다시 확인해 주세요.';return}
+  localStorage.setItem(FKEY,c);famUI();$('fam-msg').textContent='연결했어요. 이제 이 기기도 같은 플래너를 봐요.';connect(c,true)};
+$('fam-copy').onclick=async()=>{try{await navigator.clipboard.writeText(fmt(localStorage.getItem(FKEY)));$('fam-msg').textContent='복사했어요.'}catch(e){$('fam-msg').textContent='길게 눌러서 복사해 주세요.'}};
+$('fam-off-b').onclick=()=>{famOff();$('fam-msg').textContent='연결을 끊었어요. 이 기기의 기록은 그대로 남아 있어요.'};
+$('set').addEventListener('click',()=>{$('fam-msg').textContent='';famUI()});
+famUI();
+{const c=localStorage.getItem(FKEY);if(c)connect(c,false)}
 
 /* offline app */
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
