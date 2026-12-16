@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.hhy810818.kidscheduler",
+  "appName": "우리 아이 스케줄러",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#fff6ec"
+  }
+}
