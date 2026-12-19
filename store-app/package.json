@@ -1,0 +1,17 @@
+{
+  "name": "kid-scheduler-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "우리 아이 스케줄러 안드로이드(플레이스토어) 포장",
+  "scripts": {
+    "copy-web": "node scripts/copy-web.mjs",
+    "sync": "npm run copy-web && npx cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
+  }
+}

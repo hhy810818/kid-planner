@@ -1,0 +1,11 @@
+rules_version = '2';
+// 가족 공유: 16글자 가족 코드를 아는 기기만 그 가족 문서를 읽고 쓸 수 있어요.
+// 목록 보기와 삭제는 막아서, 다른 가족의 코드를 찾아낼 수 없어요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /families/{code} {
+      allow get, create, update: if code.matches('^[A-Z0-9]{16}$');
+      allow list, delete: if false;
+    }
+  }
+}
