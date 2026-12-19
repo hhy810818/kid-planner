@@ -40,28 +40,26 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
             echo "path=$RUNNER_TEMP/upload.jks" >> "$GITHUB_OUTPUT"
           fi
-      - name: 서명 키 점검 (값은 출력하지 않고 크기·지문·길이만)
-        if: steps.key.outputs.path != ''
-        env:
-          KS: ${{ steps.key.outputs.path }}
-          SP: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
-          KP: ${{ secrets.UPLOAD_KEY_PASSWORD }}
-          AL: ${{ secrets.UPLOAD_KEY_ALIAS }}
-        run: |
-          echo "키 파일 크기: $(stat -c%s "$KS") 바이트"
-          echo "키 파일 지문: $(sha256sum "$KS" | cut -c1-16)"
-          echo "비밀번호 길이: ${#SP}, 키 비밀번호 길이: ${#KP}, 별칭 길이: ${#AL}"
-          [ "$SP" = "$KP" ] && echo "두 비밀번호 같음" || echo "두 비밀번호 다름"
-          if keytool -list -keystore "$KS" -storetype PKCS12 -storepass "$SP" >/dev/null 2>&1; then echo "키 파일 열기: 성공"; else echo "키 파일 열기: 실패"; fi
       - name: 플레이스토어용 AAB 만들기
         if: steps.key.outputs.path != ''
         working-directory: store-app/android
         env:
           UPLOAD_KEYSTORE_PATH: ${{ steps.key.outputs.path }}
-          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
-          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
-          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon bundleRelease
+          SP: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          KP: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          AL: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: |
+          # 비밀값을 붙여 넣을 때 딸려 들어간 빈칸·줄바꿈을 지워요.
+          trim() { printf %s "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          export UPLOAD_KEYSTORE_PASSWORD="$(trim "$SP")" UPLOAD_KEY_PASSWORD="$(trim "$KP")" UPLOAD_KEY_ALIAS="$(trim "$AL")"
+          echo "::add-mask::$UPLOAD_KEYSTORE_PASSWORD"; echo "::add-mask::$UPLOAD_KEY_PASSWORD"
+          if keytool -list -keystore "$UPLOAD_KEYSTORE_PATH" -storetype PKCS12 -storepass "$UPLOAD_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "서명 키 확인: 비밀번호 맞음"
+          else
+            echo "::error::서명 키 비밀번호가 맞지 않아요. 비밀값 UPLOAD_KEYSTORE_PASSWORD 를 다시 확인해 주세요. (키 파일 크기 $(stat -c%s "$UPLOAD_KEYSTORE_PATH") 바이트, 비밀번호 길이 ${#UPLOAD_KEYSTORE_PASSWORD})"
+            exit 1
+          fi
+          ./gradlew --no-daemon bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: test-apk
