@@ -40,6 +40,19 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
             echo "path=$RUNNER_TEMP/upload.jks" >> "$GITHUB_OUTPUT"
           fi
+      - name: 서명 키 점검 (값은 출력하지 않고 크기·지문·길이만)
+        if: steps.key.outputs.path != ''
+        env:
+          KS: ${{ steps.key.outputs.path }}
+          SP: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          KP: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          AL: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: |
+          echo "키 파일 크기: $(stat -c%s "$KS") 바이트"
+          echo "키 파일 지문: $(sha256sum "$KS" | cut -c1-16)"
+          echo "비밀번호 길이: ${#SP}, 키 비밀번호 길이: ${#KP}, 별칭 길이: ${#AL}"
+          [ "$SP" = "$KP" ] && echo "두 비밀번호 같음" || echo "두 비밀번호 다름"
+          if keytool -list -keystore "$KS" -storetype PKCS12 -storepass "$SP" >/dev/null 2>&1; then echo "키 파일 열기: 성공"; else echo "키 파일 열기: 실패"; fi
       - name: 플레이스토어용 AAB 만들기
         if: steps.key.outputs.path != ''
         working-directory: store-app/android
